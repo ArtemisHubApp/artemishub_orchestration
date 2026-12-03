@@ -57,7 +57,7 @@ Todos os repos têm `staging`, que é a branch padrão; a `main` é produção (
 | `Gitleaks` | PRs e pushes | Procura segredos commitados |
 | `Python CI` | chamado pelos repos filhos | CI reutilizável: lint, testes, título do PR, sem cópia de skills |
 | `Release` | merge de um PR `release:` na `main`, e à mão | Chama o `release-reutilizavel.yml`: tag SemVer, nome e notas por seção |
-| `Release (reutilizável)` | chamado pelo `Release` de cada repo | Calcula a versão com `scripts/release.py` e publica a release |
+| `Release (reutilizável)` | chamado pelo `Release` de cada repo | Calcula a versão com `scripts/release.py`, publica a release e apaga as branches já promovidas para a `main` (`scripts/limpar_branches.py`) |
 | `Quadro` | a cada 30 minutos e à mão | Inclui no quadro as issues abertas da org; à mão, com `incluir_fechadas`, inclui também as fechadas em Done. Usa o secret da org `ADD_TO_PROJECT_PAT` |
 
 ## Como abrir o agente numa tarefa
