@@ -1,7 +1,8 @@
 # Release em SemVer, reutilizável pelos 6 repos da org (ADR-013).
 # Cria a tag vX.Y.Z na `main` (ou no commit `alvo`) e a release com nome `vX.Y.Z · <tema>` e notas
 # agrupadas pelo tipo dos PRs (Conventional Commits). A versão e as notas vêm de scripts/release.py
-# do orquestrador. Se o alvo já tem uma tag SemVer, não faz nada.
+# do orquestrador. Se o alvo já tem uma tag SemVer, não faz nada. Depois, apaga no remoto as branches que
+# já estão na `main` (scripts/limpar_branches.py); essa limpeza nunca derruba o release.
 #
 # Quem chama precisa dar: permissions: { contents: write, pull-requests: read }.
 name: Release (reutilizável)
@@ -40,7 +41,9 @@ jobs:
           repository: ArtemisHubApp/artemishub_orchestration
           ref: ${{ inputs.ref_scripts }}
           path: .orquestrador
-          sparse-checkout: scripts/release.py
+          sparse-checkout: |
+            scripts/release.py
+            scripts/limpar_branches.py
           sparse-checkout-cone-mode: false
       - name: Criar tag e release
         env:
@@ -82,3 +85,14 @@ jobs:
 
           gh release create "$versao" --repo "$REPO" --target "$alvo" --title "$nome" --notes-file notas.md
           echo "Release $nome criada em $alvo (anterior: ${anterior:-nenhuma})."
+      - name: Apagar as branches já promovidas para a main
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          gh pr list --repo "$REPO" --state all --limit 1000 \
+            --json number,state,headRefName,headRefOid,baseRefName,mergeCommit > prs-limpeza.json
+          git fetch --prune origin
+          python3 .orquestrador/scripts/limpar_branches.py --prs prs-limpeza.json --base origin/main --apagar
