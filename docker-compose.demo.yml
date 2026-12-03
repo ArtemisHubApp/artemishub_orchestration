@@ -1,0 +1,173 @@
+# Sistema completo na sua máquina, para a apresentação (plano B do ADR-012). Sem conta de nuvem.
+# Uso: python scripts/demo.py   (gera o .env.demo, sobe tudo e mostra o endereço)
+# Sem Dockerfile próprio: cada serviço usa a pasta do submódulo, só leitura, como o docker-compose.yml.
+# Só o leitor é construído, com o Dockerfile dele. Abra pelo endereço http://localhost:5173 (não 127.0.0.1).
+name: artemis-demo
+
+x-uv: &uv
+  image: ghcr.io/astral-sh/uv:python3.12-bookworm
+  environment: &uv-env
+    UV_LOCKED: "1"
+    UV_LINK_MODE: copy
+    UV_NO_DEV: "1"
+    PYTHONDONTWRITEBYTECODE: "1"
+    HF_HOME: /cache/hf
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: artemis
+      POSTGRES_DB: artemis
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?rode python scripts/demo.py}
+    volumes:
+      - postgres-dados:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U artemis -d artemis"]
+      interval: 3s
+      retries: 20
+
+  # Lê o currículo. Rede interna: sem internet e sem acesso ao banco, como no desenho.
+  leitor:
+    build:
+      context: ${ARTEMIS_AGENTS_DIR:-./artemishub_agents}
+      dockerfile: leitor.Dockerfile
+    environment:
+      ARTEMIS_LEITOR_TOKEN: ${ARTEMIS_LEITOR_TOKEN:?rode python scripts/demo.py}
+    networks: [leitor]
+
+  # Gera o índice do RAG uma vez (baixa as fontes oficiais e o modelo de embeddings) e guarda no volume.
+  indice:
+    <<: *uv
+    working_dir: /work
+    volumes:
+      - ${ARTEMIS_RAG_DIR:-./artemishub_rag}:/src:ro
+      - rag-indice:/indice
+      - hf-cache:/cache/hf
+    environment:
+      <<: *uv-env
+      ARTEMIS_RAG_INDEX_DIR: /indice
+      UV_PROJECT_ENVIRONMENT: /venv
+    env_file:
+      - path: ${ARTEMIS_RAG_DIR:-./artemishub_rag}/.env
+        required: false
+    restart: "no"
+    command:
+      - sh
+      - -c
+      - |
+        if [ -f /indice/.pronto ]; then echo "Índice do RAG já existe."; exit 0; fi
+        mkdir -p /work && tar -C /src --exclude=.venv --exclude=.chroma --exclude=.git -cf - . | tar -C /work -xf -
+        mkdir -p data reports
+        # O código de saída do pipeline não basta (uma fonte fora do ar o faz sair com erro mesmo
+        # publicando o índice): vale se uma busca de verdade funciona.
+        uv run python -m artemis_rag.pipeline || uv run python -m artemis_rag.pipeline --allow-partial || true
+        if uv run python -c "from pathlib import Path; from artemis_rag import buscar; buscar('igualdade salarial', top_k=1, indice=Path('/indice'), parcial=True)"; then
+          touch /indice/.pronto
+        else
+          echo "AVISO: sem o índice do RAG. Perguntas sobre direitos vão falhar; o resto funciona."
+        fi
+        exit 0
+
+  agents:
+    <<: *uv
+    working_dir: /app
+    depends_on:
+      indice:
+        condition: service_completed_successfully
+    volumes:
+      - ${ARTEMIS_AGENTS_DIR:-./artemishub_agents}:/app:ro
+      - ${ARTEMIS_RAG_DIR:-./artemishub_rag}:/rag:ro
+      - agents-venv:/venv
+      - rag-indice:/indice
+      - hf-cache:/cache/hf
+    environment:
+      <<: *uv-env
+      UV_PROJECT_ENVIRONMENT: /venv
+      ARTEMIS_AGENTS_TOKEN: ${ARTEMIS_AGENTS_TOKEN:?rode python scripts/demo.py}
+      ARTEMIS_RAG_DIR: /rag
+      ARTEMIS_RAG_INDEX_DIR: /indice
+      ARTEMIS_RAG_PARCIAL: "1"
+      LANGFUSE_TRACING_ENVIRONMENT: demo
+    # Chaves do LLM e do Langfuse, se existirem (nesta ordem: a de baixo vale). Sem elas, o sistema usa o rascunho
+    # padrão sem LLM, e a análise de currículo avisa que não consegue analisar.
+    env_file:
+      - path: ${ARTEMIS_RAG_DIR:-./artemishub_rag}/.env
+        required: false
+      - path: ${ARTEMIS_AGENTS_DIR:-./artemishub_agents}/.env
+        required: false
+    command: ["uv", "run", "uvicorn", "src.agentes.adapters.api:app", "--host", "0.0.0.0", "--port", "8011"]
+    healthcheck:
+      test: ["CMD", "/venv/bin/python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8011/health')"]
+      interval: 10s
+      retries: 60
+      start_period: 60s
+
+  backend:
+    <<: *uv
+    working_dir: /app
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ${ARTEMIS_BACKEND_DIR:-./artemishub_backend}:/app:ro
+      - backend-venv:/venv
+    environment:
+      <<: *uv-env
+      UV_PROJECT_ENVIRONMENT: /venv
+      DATABASE_URL: postgresql+asyncpg://artemis:${POSTGRES_PASSWORD:?rode python scripts/demo.py}@postgres:5432/artemis
+      ARTEMIS_JWT_SEGREDO: ${ARTEMIS_JWT_SEGREDO:?rode python scripts/demo.py}
+      ARTEMIS_AGENTS_URL: http://agents:8011
+      ARTEMIS_AGENTS_TOKEN: ${ARTEMIS_AGENTS_TOKEN:?rode python scripts/demo.py}
+      ARTEMIS_LEITOR_URL: http://leitor:8000
+      ARTEMIS_LEITOR_TOKEN: ${ARTEMIS_LEITOR_TOKEN:?rode python scripts/demo.py}
+      ARTEMIS_ORIGEM: http://localhost:${ARTEMIS_PORTA:-5173}
+      ARTEMIS_COOKIE_SEGURO: "false"  # só vale porque a origem é http://localhost
+    networks: [default, leitor]
+    command:
+      - sh
+      - -c
+      - uv run alembic upgrade head && exec uv run uvicorn artemis_backend.main:app_de_ambiente --factory --host 0.0.0.0 --port 8000
+    healthcheck:
+      test: ["CMD", "/venv/bin/python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 5s
+      retries: 60
+      start_period: 30s
+
+  # Interface web. O `vite preview` repassa /api para o backend, então tudo fica no mesmo endereço.
+  frontend:
+    image: node:26-slim
+    working_dir: /app
+    depends_on:
+      backend:
+        condition: service_healthy
+    volumes:
+      - ${ARTEMIS_FRONTEND_DIR:-./artemishub_frontend}:/src:ro
+      - npm-cache:/root/.npm
+    environment:
+      ARTEMIS_API_URL: http://backend:8000
+    ports:
+      - "127.0.0.1:${ARTEMIS_PORTA:-5173}:5173"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5173/').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      interval: 5s
+      retries: 240
+      start_period: 30s
+    command:
+      - sh
+      - -c
+      - |
+        mkdir -p /app && tar -C /src --exclude=node_modules --exclude=dist --exclude=.git -cf - . | tar -C /app -xf -
+        npm ci && npm run build && exec npx vite preview --host 0.0.0.0 --port 5173 --strictPort
+
+networks:
+  leitor:
+    internal: true
+
+volumes:
+  postgres-dados:
+  rag-indice:
+  hf-cache:
+  agents-venv:
+  backend-venv:
+  npm-cache:

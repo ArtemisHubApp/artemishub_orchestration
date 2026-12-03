@@ -51,7 +51,7 @@ def test_make_help_lista_alvos():
 @precisa_make
 def test_make_alvos_documentados_no_help():
     out = subprocess.run(["make", "help"], cwd=ROOT, capture_output=True, check=False, text=True).stdout
-    for alvo in ["status", "prune", "branches", "rag-demo", "test-", "shell-"]:
+    for alvo in ["status", "prune", "branches", "rag-demo", "demo-stop", "demo-reset", "test-", "shell-"]:
         assert alvo in out
 
 

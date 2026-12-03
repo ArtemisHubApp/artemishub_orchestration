@@ -70,9 +70,30 @@ A worktree fica fora do orquestrador, em `../artemishub-worktrees/<repo>/<branch
 
 As opções mudam entre versões: confira a opção na documentação da sua versão.
 
-## Docker (opcional)
+## Sistema completo na sua máquina (plano B da apresentação)
 
-Sem Python, uv nem torch na máquina: só o Docker. `docker compose run --rm rag` e `docker compose run --rm agents` usam a pasta do submódulo como volume. `backend` e `frontend` ficam no profile `app` até o compose do sistema completo ([backend#11](https://github.com/ArtemisHubApp/artemishub_backend/issues/11)); por enquanto, rode-os como explica o README de cada um.
+Frontend, backend, agentes, leitor de currículo, índice do RAG e banco, num comando, **sem conta de nuvem**. Só o Docker (Docker Desktop no Windows e no macOS).
+
+```bash
+python scripts/demo.py          # sobe (o 1º start leva vários minutos: imagens, dependências e modelo do RAG)
+python scripts/demo.py parar    # para, mantendo o banco e o índice
+python scripts/demo.py apagar   # para e apaga o banco e o índice
+```
+
+Abra **http://localhost:5173** (não `127.0.0.1`: o cookie de sessão depende do endereço). Cadastre-se, converse e, para o currículo, use o arquivo fictício `demo/curriculo-ficticio.pdf`.
+
+- **Versão:** o script monta uma cópia limpa da `staging` de cada repositório em `.demo/` (fora do git), sem tocar nas suas pastas nem nas suas mudanças. `--local` usa as pastas dos submódulos como estão.
+- **Segredos:** o `.env.demo` é criado com valores aleatórios na primeira vez. Nunca o commite. Apagar o banco com `apagar` e manter o `.env.demo` é seguro; apagar só o `.env.demo` não, porque o banco guarda a senha antiga.
+- **Chaves do LLM e do Langfuse (opcionais):** se existir `.env` em `artemishub_rag` ou `artemishub_agents`, ele vai junto para a cópia. Sem chaves, salário e direitos funcionam com o rascunho padrão, e a análise de currículo avisa que não consegue analisar.
+- **Índice do RAG:** é gerado na primeira vez a partir das fontes oficiais, então precisa de internet nessa vez. Se alguma fonte estiver fora do ar, o índice sai parcial e o sistema segue.
+- **Isolamento:** só o frontend abre porta, e só em `localhost`. O leitor fica numa rede interna, sem internet e sem acesso ao banco.
+- **Não cobre:** cache das perguntas da demonstração e deploy na nuvem ([backend#6](https://github.com/ArtemisHubApp/artemishub_backend/issues/6)).
+
+Se a tela de currículo não aparecer, a `staging` do frontend ainda não a trouxe. Confira a versão impressa na subida.
+
+## Docker de desenvolvimento (opcional)
+
+Sem Python, uv nem torch na máquina: só o Docker. `docker compose run --rm rag` e `docker compose run --rm agents` usam a pasta do submódulo como volume. `backend` e `frontend` ficam no profile `app` e são só reservas: o sistema completo é o `docker-compose.demo.yml`, acima.
 
 | Comando (funciona em qualquer sistema, inclusive Windows) | Atalho `make` | O que faz |
 |---|---|---|
