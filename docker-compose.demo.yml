@@ -88,6 +88,9 @@ services:
       ARTEMIS_RAG_DIR: /rag
       ARTEMIS_RAG_INDEX_DIR: /indice
       ARTEMIS_RAG_PARCIAL: "1"
+      # Perfil (jornada, experiência, escolaridade) e salário lembrados entre mensagens; o backend aceita desde o
+      # artemishub_backend#53.
+      ARTEMIS_LEMBRANCA_ESTENDIDA: "1"
       LANGFUSE_TRACING_ENVIRONMENT: demo
     # Chaves do LLM e do Langfuse, se existirem (nesta ordem: a de baixo vale). Sem elas, o sistema usa o rascunho
     # padrão sem LLM, e a análise de currículo avisa que não consegue analisar.
