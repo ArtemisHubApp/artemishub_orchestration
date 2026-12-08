@@ -25,11 +25,21 @@ on:
         description: "Ref do orquestrador de onde vem scripts/release.py."
         type: string
         default: main
+    outputs:
+      versao:
+        description: "Tag SemVer da release (vX.Y.Z)."
+        value: ${{ jobs.release.outputs.versao }}
+      alvo:
+        description: "SHA do commit da release."
+        value: ${{ jobs.release.outputs.alvo }}
 
 jobs:
   release:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    outputs:
+      versao: ${{ steps.criar.outputs.versao }}
+      alvo: ${{ steps.criar.outputs.alvo }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -43,6 +53,7 @@ jobs:
           sparse-checkout: scripts/release.py
           sparse-checkout-cone-mode: false
       - name: Criar tag e release
+        id: criar
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -57,6 +68,8 @@ jobs:
           ja_tem=$(git tag --points-at "$alvo" | grep -E "$semver" | head -n 1 || true)
           if [ -n "$ja_tem" ]; then
             echo "O commit $alvo já tem a tag $ja_tem; nada a fazer."
+            echo "versao=$ja_tem" >> "$GITHUB_OUTPUT"
+            echo "alvo=$alvo" >> "$GITHUB_OUTPUT"
             exit 0
           fi
           anterior=$(git tag --merged "$alvo" --sort=-v:refname | grep -E "$semver" | head -n 1 || true)
@@ -81,4 +94,6 @@ jobs:
           jq -r .notas release.json > notas.md
 
           gh release create "$versao" --repo "$REPO" --target "$alvo" --title "$nome" --notes-file notas.md
+          echo "versao=$versao" >> "$GITHUB_OUTPUT"
+          echo "alvo=$alvo" >> "$GITHUB_OUTPUT"
           echo "Release $nome criada em $alvo (anterior: ${anterior:-nenhuma})."
