@@ -32,12 +32,12 @@ services:
   backend:
     profiles: ["app"]
     image: busybox
-    command: ["echo", "artemishub_backend ainda sem scaffold; veja o plano da semana 6"]
+    command: ["echo", "para o sistema completo rode: python scripts/demo.py"]
 
   frontend:
     profiles: ["app"]
     image: busybox
-    command: ["echo", "artemishub_frontend ainda sem scaffold; veja o plano da semana 6"]
+    command: ["echo", "para o sistema completo rode: python scripts/demo.py"]
 
 volumes:
   hf-cache:

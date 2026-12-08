@@ -47,7 +47,7 @@ Abra a pasta no seu agente (Claude Code, Codex, Gemini CLI). Ele lê o `AGENTS.m
 
 ## Branches e release
 
-Todos os repos têm `staging`, que é a branch padrão; a `main` é produção (o site do docs publica a partir dela). Os PRs vão para `staging` com squash. Quando a `staging` estiver estável, abra o PR `release: <data>` de `staging` para `main` e mescle com **merge commit**. O workflow `Release` cria sozinho a release em **SemVer** (`vX.Y.Z`, nome `vX.Y.Z · <tema>` e notas por seção), apontando para a `main`. A versão sai dos títulos dos PRs: `feat!:` sobe o major (o minor antes da `1.0.0`), `feat:` o minor e o resto o patch ([ADR-013](https://artemishubapp.github.io/artemishub_docs/adr/013-semver-e-releases/)).
+Todos os repos têm `staging`, que é a branch padrão; a `main` é produção (o site do docs publica a partir dela). Os PRs vão para `staging` com squash. Quando a `staging` estiver estável, abra o PR `release: <data>` de `staging` para `main` e mescle com **merge commit**. O workflow `Release` cria sozinho a release em **SemVer** (`vX.Y.Z`, nome `vX.Y.Z · <tema>` e notas por seção), apontando para a `main`. A versão sai dos títulos dos PRs: `feat!:` sobe o major (o minor antes da `1.0.0`), `feat:` o minor e o resto o patch ([ADR-013](https://artemishubapp.github.io/artemishub_docs/adr/013-semver-e-releases/)). Nos repos que publicam imagem Docker (`agents`, `frontend`, `backend`), o `release.yml` passa os outputs `versao` e `alvo` para o `image.yml` via `workflow_call`, publicando as tags `X.Y.Z` e `X.Y` no GHCR junto com `latest`, `main` e `sha-…`.
 
 ## Workflows deste repo
 
@@ -57,7 +57,7 @@ Todos os repos têm `staging`, que é a branch padrão; a `main` é produção (
 | `Gitleaks` | PRs e pushes | Procura segredos commitados |
 | `Python CI` | chamado pelos repos filhos | CI reutilizável: lint, testes, título do PR, sem cópia de skills |
 | `Release` | merge de um PR `release:` na `main`, e à mão | Chama o `release-reutilizavel.yml`: tag SemVer, nome e notas por seção |
-| `Release (reutilizável)` | chamado pelo `Release` de cada repo | Calcula a versão com `scripts/release.py` e publica a release |
+| `Release (reutilizável)` | chamado pelo `Release` de cada repo | Calcula a versão com `scripts/release.py`, publica a release e expõe `versao` e `alvo` (para encadear a tag nas imagens Docker) |
 | `Quadro` | a cada 30 minutos e à mão | Inclui no quadro as issues abertas da org; à mão, com `incluir_fechadas`, inclui também as fechadas em Done. Usa o secret da org `ADD_TO_PROJECT_PAT` |
 
 ## Como abrir o agente numa tarefa
@@ -70,9 +70,32 @@ A worktree fica fora do orquestrador, em `../artemishub-worktrees/<repo>/<branch
 
 As opções mudam entre versões: confira a opção na documentação da sua versão.
 
-## Docker (opcional)
+## Sistema completo na sua máquina (plano B da apresentação)
 
-Sem Python, uv nem torch na máquina: só o Docker. `docker compose run --rm rag` e `docker compose run --rm agents` usam a pasta do submódulo como volume. `backend` e `frontend` ficam no profile `app` até o compose do sistema completo ([backend#11](https://github.com/ArtemisHubApp/artemishub_backend/issues/11)); por enquanto, rode-os como explica o README de cada um.
+Frontend, backend, agentes, leitor de currículo, índice do RAG e banco, num comando, **sem conta de nuvem**. Só o Docker (Docker Desktop no Windows e no macOS).
+
+```bash
+python scripts/demo.py          # sobe (o 1º start leva vários minutos: imagens, dependências e modelo do RAG)
+python scripts/demo.py parar    # para, mantendo o banco e o índice
+python scripts/demo.py apagar   # para e apaga o banco e o índice
+```
+
+Abra **http://localhost:5173** (não `127.0.0.1`: o cookie de sessão depende do endereço). Cadastre-se, converse e, para o currículo, use o arquivo fictício `demo/curriculo-ficticio.pdf`.
+
+- **Versão:** o script monta uma cópia limpa da `staging` de cada repositório em `.demo/` (fora do git), sem tocar nas suas pastas nem nas suas mudanças. `--local` usa as pastas dos submódulos como estão.
+- **Segredos:** o `.env.demo` é criado com valores aleatórios na primeira vez. Nunca o commite. Apagar o banco com `apagar` e manter o `.env.demo` é seguro; apagar só o `.env.demo` não, porque o banco guarda a senha antiga.
+- **Chaves do LLM e do Langfuse (opcionais):** se existir `.env` em `artemishub_rag` ou `artemishub_agents`, ele vai junto para a cópia. Sem chaves, salário e direitos funcionam com o rascunho padrão, e a análise de currículo avisa que não consegue analisar.
+- **Lembrança da conversa:** a demo liga `ARTEMIS_LEMBRANCA_ESTENDIDA`, então o salário e o perfil (jornada, experiência e escolaridade) ditos numa mensagem valem nas seguintes. Precisa da `staging` do backend com o [backend#53](https://github.com/ArtemisHubApp/artemishub_backend/issues/53).
+- **Modelo de faixa salarial:** o pacote (`models/faixa_salarial_2025/`) não vai para o Git, então a cópia limpa sobe sem ele e as respostas saem só com a RAIS. Para usá-lo, rode com `--local` e com o pacote dentro de `artemishub_agents/models/` (`dvc pull models/faixa_salarial_2025.dvc` ou `uv run python -m src.modelo_salarial treinar`). Depois do [agents#114](https://github.com/ArtemisHubApp/artemishub_agents/pull/114), o `/health` dos agents mostra `modelo_faixa`.
+- **Índice do RAG:** é gerado na primeira vez a partir das fontes oficiais, então precisa de internet nessa vez. Se alguma fonte estiver fora do ar, o índice sai parcial e o sistema segue.
+- **Isolamento:** só o frontend abre porta, e só em `localhost`. O leitor fica numa rede interna, sem internet e sem acesso ao banco.
+- **Não cobre:** cache das perguntas da demonstração e deploy na nuvem ([backend#6](https://github.com/ArtemisHubApp/artemishub_backend/issues/6)).
+
+Se a tela de currículo não aparecer, a `staging` do frontend ainda não a trouxe. Confira a versão impressa na subida.
+
+## Docker de desenvolvimento (opcional)
+
+Sem Python, uv nem torch na máquina: só o Docker. `docker compose run --rm rag` e `docker compose run --rm agents` usam a pasta do submódulo como volume. `backend` e `frontend` ficam no profile `app` e são só reservas: o sistema completo é o `docker-compose.demo.yml`, acima.
 
 | Comando (funciona em qualquer sistema, inclusive Windows) | Atalho `make` | O que faz |
 |---|---|---|
