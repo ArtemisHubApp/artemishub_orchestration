@@ -169,3 +169,19 @@ def test_release_reutilizavel_cria_tag_semver_com_nome_e_notas():
     assert '--target "$alvo"' in r and '--title "$nome"' in r and "--notes-file notas.md" in r
     assert r"^v[0-9]+\.[0-9]+\.[0-9]+$" in r  # só tags SemVer contam como release anterior
     assert "${{" not in r
+
+
+def test_release_reutilizavel_expoe_versao_e_alvo():
+    wf = load("release-reutilizavel.yml")
+    outputs = gatilhos(wf)["workflow_call"]["outputs"]
+    assert set(outputs) == {"versao", "alvo"}
+    assert outputs["versao"]["value"] == "${{ jobs.release.outputs.versao }}"
+    assert outputs["alvo"]["value"] == "${{ jobs.release.outputs.alvo }}"
+    job = wf["jobs"]["release"]
+    assert job["outputs"]["versao"] == "${{ steps.criar.outputs.versao }}"
+    assert job["outputs"]["alvo"] == "${{ steps.criar.outputs.alvo }}"
+    passo = next(s for s in job["steps"] if s.get("id") == "criar")
+    r = passo["run"]
+    assert 'echo "versao=$ja_tem" >> "$GITHUB_OUTPUT"' in r
+    assert 'echo "versao=$versao" >> "$GITHUB_OUTPUT"' in r
+    assert r.count('echo "alvo=$alvo" >> "$GITHUB_OUTPUT"') == 2
