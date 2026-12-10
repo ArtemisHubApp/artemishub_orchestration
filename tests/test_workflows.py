@@ -185,3 +185,61 @@ def test_release_reutilizavel_expoe_versao_e_alvo():
     assert 'echo "versao=$ja_tem" >> "$GITHUB_OUTPUT"' in r
     assert 'echo "versao=$versao" >> "$GITHUB_OUTPUT"' in r
     assert r.count('echo "alvo=$alvo" >> "$GITHUB_OUTPUT"') == 2
+
+
+def test_deploy_reutilizavel_usa_oidc_migracoes_e_sem_interpolacao():
+    wf = load("deploy-reutilizavel.yml")
+    inputs = gatilhos(wf)["workflow_call"]["inputs"]
+    assert set(inputs) == {
+        "servico",
+        "versao",
+        "azure_client_id",
+        "azure_tenant_id",
+        "azure_subscription_id",
+        "resource_group",
+        "gateway_url",
+        "timeout_revisao_minutos",
+    }
+    assert inputs["gateway_url"]["default"] == ""
+    assert inputs["timeout_revisao_minutos"]["default"] == "8"
+    job = wf["jobs"]["deploy"]
+    assert job["if"] == "github.ref == 'refs/heads/main'"
+    assert job["timeout-minutes"] == 20
+    assert job["permissions"] == {"contents": "read", "id-token": "write"}
+    assert job["concurrency"]["cancel-in-progress"] is False
+    login = next(s for s in job["steps"] if s.get("uses", "").startswith("azure/login@v2"))
+    assert login["with"]["client-id"] == "${{ inputs.azure_client_id }}"
+    assert login["with"]["tenant-id"] == "${{ inputs.azure_tenant_id }}"
+    assert login["with"]["subscription-id"] == "${{ inputs.azure_subscription_id }}"
+    r = runs(job)
+    assert "${{" not in r
+    assert "az extension add --name containerapp" in r
+    for servico in ("gateway", "backend", "agents", "leitor"):
+        assert servico in r
+    assert 'smoke="publico"' in r and 'smoke="nenhum"' in r
+    assert 'smoke="revision"' not in r
+    assert "ghcr.io/artemishubapp/artemis-" in r
+    assert "artemis-migrate" in r
+    assert "Running | Processing | Unknown" in r
+    assert "az containerapp update" in r
+    assert r.index("artemis-migrate") < r.index("az containerapp update")
+    assert "latestReadyRevisionName" in r
+    assert "/api/health" in r
+
+
+def test_deploy_manual_dispara_reutilizavel_com_vars_oidc():
+    wf = load("deploy-manual.yml")
+    inputs = gatilhos(wf)["workflow_dispatch"]["inputs"]
+    assert inputs["servico"]["type"] == "choice"
+    assert inputs["servico"]["options"] == ["gateway", "backend", "agents", "leitor"]
+    assert inputs["versao"]["required"] is True
+    assert inputs["timeout_revisao_minutos"]["default"] == "8"
+    assert wf["permissions"] == {"contents": "read", "id-token": "write"}
+    job = wf["jobs"]["deploy"]
+    assert job["if"] == "github.ref == 'refs/heads/main'"
+    assert job["uses"] == "./.github/workflows/deploy-reutilizavel.yml"
+    assert job["with"]["azure_client_id"] == "${{ vars.AZURE_CLIENT_ID }}"
+    assert job["with"]["azure_tenant_id"] == "${{ vars.AZURE_TENANT_ID }}"
+    assert job["with"]["azure_subscription_id"] == "${{ vars.AZURE_SUBSCRIPTION_ID }}"
+    assert job["with"]["gateway_url"] == "${{ vars.AZURE_GATEWAY_URL }}"
+    assert job["with"]["timeout_revisao_minutos"] == "${{ inputs.timeout_revisao_minutos }}"
