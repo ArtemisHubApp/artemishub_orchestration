@@ -1,9 +1,13 @@
 # Deploy contínuo (CD) reutilizável no Azure Container Apps (ADR-012).
 # Atualiza um Container App para uma tag SemVer exata publicada no GHCR usando OIDC
-# (User-Assigned Managed Identity, sem segredos armazenados no GitHub). Quando `servico`
-# é `backend`, atualiza e executa antes o job `artemis-migrate` (`alembic upgrade head`).
+# (User-Assigned Managed Identity `artemis-cd-github`, sem segredos armazenados no GitHub).
+# Quando `servico` é `backend`, atualiza e executa antes o job `artemis-migrate` (`alembic upgrade head`).
 #
-# Quem chama precisa dar: permissions: { contents: read, id-token: write }.
+# Requisitos e cuidados operacionais:
+# - Quem chama precisa dar: permissions: { contents: read, id-token: write }.
+# - Migrações do backend rodam antes do update do app: devem ser retrocompatíveis (expand/contract).
+# - `concurrency.group` é isolado por repositório no GitHub Actions: evite disparar `deploy-manual.yml`
+#   no orquestrador enquanto houver um `Release` em andamento no repo do mesmo serviço.
 name: Deploy no Azure (reutilizável)
 
 on:
@@ -35,15 +39,21 @@ on:
         type: string
         default: "Artemis"
       gateway_url:
-        description: "URL pública do gateway para smoke test pós-deploy."
+        description: "URL HTTPS pública do gateway para smoke test pós-deploy (vars.AZURE_GATEWAY_URL)."
         required: false
         type: string
-        default: "https://artemis-gateway.blackcoast-ab1434d4.chilecentral.azurecontainerapps.io"
+        default: ""
+      timeout_revisao_minutos:
+        description: "Tempo máximo (1 a 15 minutos) aguardando a nova revisão ficar pronta."
+        required: false
+        type: string
+        default: "8"
 
 jobs:
   deploy:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     concurrency:
       group: deploy-azure-${{ inputs.servico }}
       cancel-in-progress: false
@@ -59,6 +69,8 @@ jobs:
           AZURE_CLIENT_ID: ${{ inputs.azure_client_id }}
           AZURE_TENANT_ID: ${{ inputs.azure_tenant_id }}
           AZURE_SUBSCRIPTION_ID: ${{ inputs.azure_subscription_id }}
+          GATEWAY_URL: ${{ inputs.gateway_url }}
+          TIMEOUT_REVISAO_MINUTOS: ${{ inputs.timeout_revisao_minutos }}
         run: |
           set -euo pipefail
           if [[ -z "$AZURE_CLIENT_ID" || -z "$AZURE_TENANT_ID" || -z "$AZURE_SUBSCRIPTION_ID" ]]; then
@@ -70,41 +82,51 @@ jobs:
             exit 1
           fi
           tag="${BASH_REMATCH[1]}"
+          if [[ ! "$TIMEOUT_REVISAO_MINUTOS" =~ ^[0-9]+$ ]] || (( TIMEOUT_REVISAO_MINUTOS < 1 || TIMEOUT_REVISAO_MINUTOS > 15 )); then
+            echo "::error::timeout_revisao_minutos inválido: '$TIMEOUT_REVISAO_MINUTOS' (esperado inteiro entre 1 e 15)."
+            exit 1
+          fi
+          tentativas_revisao=$((TIMEOUT_REVISAO_MINUTOS * 12))
           case "$SERVICO" in
             gateway)
               app="artemis-gateway"
               imagem="ghcr.io/artemishubapp/artemis-gateway:${tag}"
               rodar_migracoes="false"
-              smoke="public"
+              smoke="publico"
               ;;
             backend)
               app="artemis-backend"
               imagem="ghcr.io/artemishubapp/artemis-backend:${tag}"
               rodar_migracoes="true"
-              smoke="public"
+              smoke="publico"
               ;;
             agents)
               app="artemis-agents"
               imagem="ghcr.io/artemishubapp/artemis-agents:${tag}"
               rodar_migracoes="false"
-              smoke="revision"
+              smoke="nenhum"
               ;;
             leitor)
               app="artemis-leitor"
               imagem="ghcr.io/artemishubapp/artemis-leitor:${tag}"
               rodar_migracoes="false"
-              smoke="revision"
+              smoke="nenhum"
               ;;
             *)
               echo "::error::Serviço inválido: '$SERVICO' (use gateway, backend, agents ou leitor)."
               exit 1
               ;;
           esac
+          if [[ "$smoke" == "publico" && ! "$GATEWAY_URL" =~ ^https://[^[:space:]]+$ ]]; then
+            echo "::error::Informe gateway_url HTTPS válida (ex.: vars.AZURE_GATEWAY_URL) para smoke test de '$SERVICO'."
+            exit 1
+          fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "app=$app" >> "$GITHUB_OUTPUT"
           echo "imagem=$imagem" >> "$GITHUB_OUTPUT"
           echo "rodar_migracoes=$rodar_migracoes" >> "$GITHUB_OUTPUT"
           echo "smoke=$smoke" >> "$GITHUB_OUTPUT"
+          echo "tentativas_revisao=$tentativas_revisao" >> "$GITHUB_OUTPUT"
 
       - name: Login no Azure (OIDC)
         uses: azure/login@v2
@@ -133,14 +155,18 @@ jobs:
               --job-execution-name "$exec_name" \
               --query properties.status -o tsv 2>/dev/null || true)
             echo "Status artemis-migrate: ${status:-pendente}"
-            if [[ "$status" == "Succeeded" ]]; then
-              exit 0
-            fi
-            if [[ "$status" == "Failed" ]]; then
-              echo "::error::Job artemis-migrate falhou ($exec_name); abortando deploy do backend."
-              exit 1
-            fi
-            sleep 5
+            case "$status" in
+              Succeeded)
+                exit 0
+                ;;
+              "" | Running | Processing | Unknown)
+                sleep 5
+                ;;
+              *)
+                echo "::error::Job artemis-migrate terminou com status '$status' ($exec_name); abortando deploy do backend."
+                exit 1
+                ;;
+            esac
           done
           echo "::error::Timeout aguardando artemis-migrate ($exec_name)."
           exit 1
@@ -150,10 +176,11 @@ jobs:
           RG: ${{ inputs.resource_group }}
           APP: ${{ steps.cfg.outputs.app }}
           IMAGEM: ${{ steps.cfg.outputs.imagem }}
+          TENTATIVAS: ${{ steps.cfg.outputs.tentativas_revisao }}
         run: |
           set -euo pipefail
           az containerapp update --name "$APP" --resource-group "$RG" --image "$IMAGEM" --output none
-          for _ in $(seq 1 24); do
+          for _ in $(seq 1 "$TENTATIVAS"); do
             estado=$(az containerapp show \
               --name "$APP" \
               --resource-group "$RG" \
@@ -169,12 +196,13 @@ jobs:
           exit 1
 
       - name: Smoke test pós-deploy
-        if: steps.cfg.outputs.smoke == 'public'
+        if: steps.cfg.outputs.smoke == 'publico'
         env:
           GATEWAY_URL: ${{ inputs.gateway_url }}
           SERVICO: ${{ inputs.servico }}
         run: |
           set -euo pipefail
+          # No Caddy do gateway, /healthz é local e `handle_path /api/*` encaminha /api/health para `GET /health` do artemis-backend.
           for _ in $(seq 1 18); do
             if curl -fsS "$GATEWAY_URL/api/health"; then
               if [[ "$SERVICO" != "gateway" ]] || curl -fsSI "$GATEWAY_URL/" >/dev/null; then

@@ -80,6 +80,7 @@ Os nomes das opções mudam entre versões: confira a opção na documentação 
    - **Nome** `vX.Y.Z · <tema>`, com o tema do título do PR de release (`release: <tema>`, por exemplo `release: currículo por PDF ou foto`).
    - **Notas** geradas por seção (Novidades, Correções, Documentação, CI e manutenção), cada linha com o PR e a autora, e o link de comparação com a versão anterior. Não edite à mão; se faltar algo, corrija o título do PR.
    - **Imagens no GHCR:** o `release-reutilizavel.yml` expõe os outputs `versao` (`vX.Y.Z`) e `alvo` (SHA do commit). Nos repos com imagem Docker (`agents`, `frontend`, `backend`), o `release.yml` encadeia um job `imagem` (`needs: release`) chamando o `image.yml` local via `workflow_call`, porque tags criadas com `GITHUB_TOKEN` não disparam workflows de `push: tags:`; assim a imagem recebe `X.Y.Z` e `X.Y` além de `latest`, `main` e `sha-…`.
+   - **Migrações no deploy:** `artemis-migrate` roda antes de atualizar `artemis-backend`; toda migração precisa ser retrocompatível com a versão anterior ainda no ar (padrão expand/contract).
 
 ## Código limpo
 
