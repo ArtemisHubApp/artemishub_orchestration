@@ -1,0 +1,41 @@
+{
+  "app": "artemis-agents",
+  "scale": {
+    "minReplicas": 1
+  },
+  "probes": [
+    {
+      "type": "Startup",
+      "httpGet": {
+        "path": "/health",
+        "port": 8011
+      },
+      "initialDelaySeconds": 5,
+      "periodSeconds": 3,
+      "timeoutSeconds": 3,
+      "failureThreshold": 30
+    },
+    {
+      "type": "Readiness",
+      "httpGet": {
+        "path": "/health",
+        "port": 8011
+      },
+      "initialDelaySeconds": 1,
+      "periodSeconds": 5,
+      "timeoutSeconds": 3,
+      "failureThreshold": 3
+    },
+    {
+      "type": "Liveness",
+      "httpGet": {
+        "path": "/health",
+        "port": 8011
+      },
+      "initialDelaySeconds": 10,
+      "periodSeconds": 15,
+      "timeoutSeconds": 5,
+      "failureThreshold": 4
+    }
+  ]
+}
