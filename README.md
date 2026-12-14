@@ -64,6 +64,17 @@ No deploy para o Azure, este repo oferece o `deploy-reutilizavel.yml` via OIDC (
 | `Deploy manual / rollback no Azure` | disparo manual na `main` | Atualiza ou reverte `gateway`, `backend`, `agents` ou `leitor` para uma tag SemVer publicada no GHCR |
 | `Quadro` | a cada 30 minutos e à mão | Inclui no quadro as issues abertas da org; à mão, com `incluir_fechadas`, inclui também as fechadas em Done. Usa o secret da org `ADD_TO_PROJECT_PAT` |
 
+### Escala e sondas do Oráculo
+
+O [perfil de validação dos agents](deploy/agents-validacao.json) é uma referência manual exclusiva de `artemis-agents`. Confira o campo `app` antes de copiar os valores de `scale` e `probes`. O workflow atualiza só a imagem. Ele não aplica esse arquivo nem ativa uma réplica paga a cada release.
+
+1. No Azure, confirme a assinatura, o grupo `Artemis` e o aplicativo `artemis-agents`. Registre a revisão pronta, o tráfego, a escala e as sondas.
+2. Durante a janela autorizada, ajuste apenas `properties.template.scale.minReplicas` para 1. Confira se o portal explicitou a regra HTTP implícita. Preserve máximo, imagem, `INTENCAO_LLM`, demais variáveis, segredos e timeouts das chamadas.
+3. Em mudança separada e autorizada, compare as sondas do arquivo com `properties.template.containers[].probes` do contêiner dos agents na porta 8011. Preserve Startup e adicione Readiness e Liveness por tipo. Se houver divergência, revise antes de salvar. Nunca envie o fragmento como definição completa do aplicativo nem substitua a lista de contêineres.
+4. Durante a janela, após cada mudança ou deploy, confira a revisão pronta, uma réplica pronta sem reinícios e 100% do tráfego. Se houver regressão, restaure os campos alterados aos valores anteriores e confira novamente. Ao fim da janela, com autorização, restaure o mínimo anterior (0 na #64) para encerrar o custo recorrente da réplica mínima.
+
+Valide o arquivo com `uv run pytest -q tests/test_sondas_agents.py`. O aceite funcional segue o [guia de implantação](https://github.com/ArtemisHubApp/artemishub_docs/blob/main/docs/arquitetura/implantacao.md).
+
 ## Como abrir o agente numa tarefa
 
 A worktree fica fora do orquestrador, em `../artemishub-worktrees/<repo>/<branch>/`. Abra o agente na raiz do orquestrador (assim ele lê o `AGENTS.md` e as skills) e dê acesso à pasta da worktree:
