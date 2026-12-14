@@ -59,7 +59,7 @@ No deploy para o Azure, este repo oferece o `deploy-reutilizavel.yml` via OIDC (
 | `Gitleaks` | PRs e pushes | Procura segredos commitados |
 | `Python CI` | chamado pelos repos filhos | CI reutilizável: lint, testes, título do PR, sem cópia de skills |
 | `Release` | merge de um PR `release:` na `main`, e à mão | Chama o `release-reutilizavel.yml`: tag SemVer, nome e notas por seção |
-| `Release (reutilizável)` | chamado pelo `Release` de cada repo | Calcula a versão com `scripts/release.py`, publica a release e expõe `versao` e `alvo` (para encadear a tag nas imagens Docker) |
+| `Release (reutilizável)` | chamado pelo `Release` de cada repo | Calcula a versão com `scripts/release.py`, publica a release, expõe `versao` e `alvo` (para encadear a tag nas imagens Docker) e apaga as branches já promovidas para a `main` (`scripts/limpar_branches.py`) |
 | `Deploy no Azure (reutilizável)` | chamado por `workflow_call` (após release na `main`) e pelo deploy manual | Valida parâmetros/SemVer, autentica via OIDC na `main`, roda `artemis-migrate` (para `backend`), atualiza o Container App, aguarda revisão pronta e valida `/api/health` |
 | `Deploy manual / rollback no Azure` | disparo manual na `main` | Atualiza ou reverte `gateway`, `backend`, `agents` ou `leitor` para uma tag SemVer publicada no GHCR |
 | `Quadro` | a cada 30 minutos e à mão | Inclui no quadro as issues abertas da org; à mão, com `incluir_fechadas`, inclui também as fechadas em Done. Usa o secret da org `ADD_TO_PROJECT_PAT` |

@@ -146,6 +146,17 @@ def test_quadro_inclui_issues_da_org():
     assert "${{" not in r
 
 
+def test_release_reutilizavel_apaga_branches_promovidas_sem_derrubar_o_release():
+    job = load("release-reutilizavel.yml")["jobs"]["release"]
+    assert "scripts/limpar_branches.py" in job["steps"][1]["with"]["sparse-checkout"]
+    passo = job["steps"][-1]
+    assert passo["name"].startswith("Apagar as branches")
+    assert passo["continue-on-error"] is True
+    assert "limpar_branches.py" in passo["run"] and "--apagar" in passo["run"]
+    assert "--state all" in passo["run"] and "--base origin/main" in passo["run"]
+    assert "${{" not in passo["run"]
+
+
 def test_release_usa_o_reutilizavel_em_semver():
     """Merge de PR `release:` na main (ou disparo manual) chama o workflow reutilizável de release."""
     wf = load("release.yml")
