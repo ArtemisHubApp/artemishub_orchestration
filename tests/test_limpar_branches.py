@@ -27,7 +27,13 @@ def test_squash_promovido_e_apagado():
 
 
 def test_merge_commit_pela_ponta_da_branch():
-    assert decidir({"feat/1-x": "aaa"}, [], na_main={"aaa"}) == {"feat/1-x": "aaa"}
+    prs = [pr("MERGED", "feat/1-x", "aaa", merge="mc1")]
+    assert decidir({"feat/1-x": "aaa"}, prs, na_main={"aaa"}) == {"feat/1-x": "aaa"}
+
+
+def test_branch_sem_pr_mergeado_fica_mesmo_com_a_ponta_na_main():
+    """Branch recém-criada (sem commit próprio) já tem a ponta na main, mas não foi promovida."""
+    assert decidir({"feat/9-nova": "aaa"}, [], na_main={"aaa"}) == {}
 
 
 def test_mergeada_em_staging_mas_ainda_nao_promovida_fica():
@@ -81,16 +87,21 @@ def test_apaga_no_remoto_so_a_branch_promovida(tmp_path):
     git("checkout", "-q", "-b", "feat/2-em-andamento", "HEAD~1", cwd=clone)
     _commit(clone, "b")
     git("push", "-q", "origin", "feat/2-em-andamento", cwd=clone)
+    git("checkout", "-q", "-b", "feat/3-sem-commit", "origin/main", cwd=clone)
+    git("push", "-q", "origin", "feat/3-sem-commit", cwd=clone)
     git("fetch", "-q", "origin", cwd=clone)
+    ponta = git("rev-parse", "origin/feat/1-promovida", cwd=clone)
+    prs = [pr("MERGED", "feat/1-promovida", ponta, base="main", merge=git("rev-parse", "origin/main", cwd=clone))]
 
-    ensaio = limpar_branches.limpar(clone, [], apagar=False)
+    ensaio = limpar_branches.limpar(clone, prs, apagar=False)
     assert set(ensaio) == {"feat/1-promovida"}
     assert "feat/1-promovida" in git("ls-remote", "--heads", "origin", cwd=clone)
 
-    limpar_branches.limpar(clone, [], apagar=True)
+    limpar_branches.limpar(clone, prs, apagar=True)
     restantes = git("ls-remote", "--heads", "origin", cwd=clone)
     assert "feat/1-promovida" not in restantes
     assert "feat/2-em-andamento" in restantes and "refs/heads/main" in restantes
+    assert "feat/3-sem-commit" in restantes
 
 
 def test_cli_roda_como_script(tmp_path):

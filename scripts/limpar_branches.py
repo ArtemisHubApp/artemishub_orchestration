@@ -3,7 +3,8 @@
 Uma branch só sai quando há prova de que o trabalho dela está em produção:
 
 - existe um PR **mergeado** cuja ponta (`headRefOid`) é exatamente a da branch, e o commit do merge
-  (squash ou merge commit) já está na `main`; ou a própria ponta da branch já está na `main`;
+  (squash ou merge commit) ou a própria ponta já está na `main`. Sem PR mergeado, a branch fica, mesmo
+  com a ponta na `main` (branch recém-criada, ainda sem commit próprio);
 - nenhum PR aberto usa a branch como origem ou como destino (PR empilhado);
 - `main` e `staging` nunca são apagadas.
 
@@ -37,11 +38,10 @@ def decidir(branches: dict[str, str], prs: list[dict], na_main: Callable[[str], 
     for nome, sha in branches.items():
         if nome in _PROTEGIDAS or nome in em_uso:
             continue
-        promovida = na_main(sha) or any(
+        promovida = any(
             pr["headRefName"] == nome
             and pr["headRefOid"] == sha
-            and (pr.get("mergeCommit") or {}).get("oid")
-            and na_main(pr["mergeCommit"]["oid"])
+            and (na_main(sha) or ((merge := (pr.get("mergeCommit") or {}).get("oid")) and na_main(merge)))
             for pr in mergeados
         )
         if promovida:

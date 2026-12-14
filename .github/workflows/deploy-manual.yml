@@ -1,0 +1,41 @@
+# Disparo manual ou rollback de qualquer serviço no Azure Container Apps por tag SemVer (apenas na main).
+name: Deploy manual / rollback no Azure
+
+on:
+  workflow_dispatch:
+    inputs:
+      servico:
+        description: "Serviço a atualizar no Azure Container Apps."
+        type: choice
+        required: true
+        options:
+          - gateway
+          - backend
+          - agents
+          - leitor
+      versao:
+        description: "Tag SemVer publicada no GHCR (ex.: 0.2.0 ou v0.2.0)."
+        type: string
+        required: true
+      timeout_revisao_minutos:
+        description: "Tempo máximo (1 a 15 minutos) aguardando a nova revisão ficar pronta."
+        type: string
+        required: false
+        default: "8"
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/deploy-reutilizavel.yml
+    with:
+      servico: ${{ inputs.servico }}
+      versao: ${{ inputs.versao }}
+      azure_client_id: ${{ vars.AZURE_CLIENT_ID }}
+      azure_tenant_id: ${{ vars.AZURE_TENANT_ID }}
+      azure_subscription_id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      gateway_url: ${{ vars.AZURE_GATEWAY_URL }}
+      timeout_revisao_minutos: ${{ inputs.timeout_revisao_minutos }}
